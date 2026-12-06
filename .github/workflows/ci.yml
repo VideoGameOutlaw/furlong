@@ -1,0 +1,45 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-15]
+        # The oldest release go.mod allows, and the newest stable one.
+        go: ["1.23", stable]
+    runs-on: ${{ matrix.os }}
+    env:
+      GOTOOLCHAIN: local # fail rather than fetch a newer toolchain
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: ${{ matrix.go }}
+          cache: false # no go.sum: the module has no dependencies
+      - run: go version
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+      - name: Formatting
+        if: matrix.go == 'stable'
+        run: test -z "$(gofmt -l .)"
+      - run: python -c "import sys, tomllib; print(sys.version)"
+      - run: go vet ./...
+      - run: GOOS=js GOARCH=wasm go vet ./cmd/furlong-wasm
+      - name: Unit tests and tomllib differential
+        run: go test -v ./...
+        env:
+          FURLONG_REQUIRE_ORACLE: "1"
+          FURLONG_PYTHON: python
+      - name: Short fuzz run
+        run: go test -run '^$' -fuzz FuzzDecode -fuzztime 20s .
+      - name: Build the demo
+        run: sh web/build.sh
